@@ -13,10 +13,17 @@ import markdown.inlinepatterns
 import markdown.postprocessors
 import markdown.preprocessors
 
+from moffee.utils.md_helper import mark_code_lines
+
 _logger = logging.getLogger(__name__)
 _default_delimiters = "dollers"
 
-_re_dollers_inline = re.compile(r"(?<!\\)\$(?!\$)(?P<expr>[^\$]*)(?<!\\)\$(?!\$)")
+# As in Obsidian and Pandoc, there is no space just inside the dollar signs and no
+# digit right after the closing one, so that "$5 and then $10" is not a formula.
+# \x02 starts a placeholder for text that is already done, such as inline code.
+_re_dollers_inline = re.compile(
+    r"(?<![\\$])\$(?![\s$])(?P<expr>[^$\x02]*)(?<![\s\\])\$(?![\d$])"
+)
 _re_dollers_block_begin = re.compile(r"^(?P<indent>\s*)(?P<fence>\$\$)")
 _re_dollers_block_end = re.compile(r"^(?P<indent>\s*)(?P<fence>\$\$)(?P<trailings>.*)$")
 
@@ -119,7 +126,8 @@ class MathEscapeExtension(markdown.extensions.Extension):
         md.inlinePatterns.register(
             MathEscapeInlineProcessor(md, delimiters),
             "math_escape",
-            priority=1000,
+            # After inline code (190), before backslash escapes (180)
+            priority=185,
         )
 
 
@@ -134,8 +142,9 @@ class MathEscapePreprocessor(markdown.preprocessors.Preprocessor):
 
     def run(self, lines: List[str]):
         i = 0
+        in_code = mark_code_lines("\n".join(lines))
         while i < len(lines):
-            match1 = self._re_block_begin.match(lines[i])
+            match1 = not in_code[i] and self._re_block_begin.match(lines[i])
             if match1:
                 j, match2 = self._find_closing_pair(lines, i, match1)
                 if 0 <= j:
