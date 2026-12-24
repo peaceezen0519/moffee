@@ -3,6 +3,7 @@ import click
 import os
 from functools import partial
 from moffee.builder import build, read_options
+from moffee.errors import MoffeeError
 from livereload import Server
 import tempfile
 
@@ -32,7 +33,10 @@ def run(md, output=None, live=False):
         theme_dir=theme_template_dir,
     )
 
-    render_handler()
+    try:
+        render_handler()
+    except MoffeeError as e:
+        raise click.ClickException(str(e))
     print(f"Generated html written to {os.path.join(output, 'index.html')}")
     if live:
         server = Server()
@@ -78,7 +82,8 @@ Example usage:
     "--output",
     metavar="<output-path>",
     default=None,
-    help="Output file path. If not specified, a temporary directory will be used.",
+    help="Output directory. If not specified, a temporary directory will be used. "
+    "Files already in it that moffee did not make are left alone.",
 )
 def make(markdown, output):
     """Generate slides from a markdown file."""
