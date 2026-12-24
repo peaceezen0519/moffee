@@ -1,3 +1,5 @@
+> **This is a copy of [moffee](https://github.com/wbopan/moffee) by wbopan.** Go there for updates, questions and issues.
+
 <p align="center">
   <a href="https://github.com/BMPixel/moffee">
     <img src="https://raw.githubusercontent.com/BMPixel/moffee/main/docs/images/logo.png" alt="moffee logo" width="150">
