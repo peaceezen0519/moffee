@@ -9,6 +9,7 @@ from moffee.utils.md_helper import (
     is_empty,
     rm_comments,
     contains_deco,
+    mark_code_lines,
 )
 
 # Pre-compiled regex patterns for better performance
@@ -126,11 +127,8 @@ class Page:
 
         def split_by_div(text, type) -> List[Chunk]:
             strs = [""]
-            current_escaped = False
-            for line in text.split("\n"):
-                if line.strip().startswith("```"):
-                    current_escaped = not current_escaped
-                if is_divider(line, type) and not current_escaped:
+            for line, in_code in zip(text.split("\n"), mark_code_lines(text)):
+                if is_divider(line, type) and not in_code:
                     strs.append("\n")
                 else:
                     strs[-1] += line + "\n"
@@ -158,8 +156,13 @@ class Page:
         - Stripes
         """
 
-        lines = self.raw_md.splitlines()
-        lines = [l for l in lines if not (1 <= get_header_level(l) <= 3)]
+        lines = [
+            line
+            for line, in_code in zip(
+                self.raw_md.split("\n"), mark_code_lines(self.raw_md)
+            )
+            if in_code or not 1 <= get_header_level(line) <= 3
+        ]
         self.raw_md = "\n".join(lines).strip()
 
 
@@ -269,7 +272,6 @@ def composite(document: str) -> List[Page]:
     """
     pages: List[Page] = []
     current_page_lines = []
-    current_escaped = False  # track whether in code area
     current_h1 = current_h2 = current_h3 = None
     prev_header_level = 0
 
@@ -287,8 +289,9 @@ def composite(document: str) -> List[Page]:
 
         raw_md = ""
         local_option = deepcopy(options)
-        for line in current_page_lines:
-            if contains_deco(line):
+        in_code_marks = mark_code_lines("\n".join(current_page_lines))
+        for line, in_code in zip(current_page_lines, in_code_marks):
+            if contains_deco(line) and not in_code:
                 local_option = parse_deco(line, local_option)
             else:
                 raw_md += "\n" + line
@@ -305,12 +308,8 @@ def composite(document: str) -> List[Page]:
         current_page_lines = []
         current_h1 = current_h2 = current_h3 = None
 
-    for _, line in enumerate(lines):
-        # update current env stack
-        if line.strip().startswith("```"):
-            current_escaped = not current_escaped
-
-        header_level = get_header_level(line) if not current_escaped else 0
+    for line, in_code in zip(lines, mark_code_lines(document)):
+        header_level = get_header_level(line) if not in_code else 0
 
         # Check if this is a new header and not consecutive
         # Only break at heading 1-3
@@ -322,7 +321,7 @@ def composite(document: str) -> List[Page]:
             # Check if the next line is also a header
             create_page()
 
-        if is_divider(line, type="-") and not current_escaped:
+        if is_divider(line, type="-") and not in_code:
             create_page()
             continue
 
@@ -339,7 +338,9 @@ def composite(document: str) -> List[Page]:
 
         if header_level > 0:
             prev_header_level = header_level
-        if header_level == 0 and not is_empty(line) and not contains_deco(line):
+        if in_code or (
+            header_level == 0 and not is_empty(line) and not contains_deco(line)
+        ):
             prev_header_level = 0
 
     # Create the last page if there's remaining content

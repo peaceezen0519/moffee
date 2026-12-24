@@ -1,7 +1,34 @@
 import os
 from urllib.parse import urljoin, urlparse
 import re
-from typing import Optional
+from typing import List, Optional
+
+# A fenced code block: ``` or ~~~, closed by at least as many of the same character.
+# A block that is never closed runs to the end of the text.
+CODE_BLOCK = r"""
+    ^[ \t]*
+    (?P<fence>`{3,}(?=[^`\n]*$)|~{3,}).*
+    (?:\n(?:.*\n)*?[ \t]*(?P=fence)[`~]*[ \t]*$|[\s\S]*\Z)
+"""
+CODE_BLOCK_PATTERN = re.compile(CODE_BLOCK, re.MULTILINE | re.VERBOSE)
+CODE_OR_COMMENT_PATTERN = re.compile(
+    rf"(?P<code>{CODE_BLOCK})|<!--[\s\S]*?-->|^\s*%%.*$", re.MULTILINE | re.VERBOSE
+)
+
+
+def mark_code_lines(text: str) -> List[bool]:
+    """
+    Tell for each line of a markdown text whether it belongs to a fenced code block.
+
+    :param text: The markdown text
+    :return: One boolean per line, True for the fences and everything between them
+    """
+    marks = [False] * (text.count("\n") + 1)
+    for match in CODE_BLOCK_PATTERN.finditer(text):
+        first = text.count("\n", 0, match.start())
+        last = first + match.group().count("\n")
+        marks[first : last + 1] = [True] * (last + 1 - first)
+    return marks
 
 
 def is_comment(line: str) -> bool:
@@ -96,20 +123,18 @@ def extract_title(document: str) -> Optional[str]:
     :param document: The document in markdown
     :return: title if there is one, otherwise None
     """
-    heading_pattern = r"^(#|##)\s+(.*?)(?:\n|$)"
-    match = re.search(heading_pattern, document, re.MULTILINE)
-
-    if match:
-        return match.group(2).strip()
-    else:
-        return None
+    for line, in_code in zip(document.split("\n"), mark_code_lines(document)):
+        match = re.match(r"(#|##)\s+(.*)", line)
+        if match and not in_code:
+            return match.group(2).strip()
+    return None
 
 
 def rm_comments(document):
     """
-    Remove comments from markdown. Supports html and "%%"
+    Remove comments from markdown. Supports html and "%%".
+    Code blocks are kept as they are.
     """
-    document = re.sub(r"<!--[\s\S]*?-->", "", document)
-    document = re.sub(r"^\s*%%.*$", "", document, flags=re.MULTILINE)
+    document = CODE_OR_COMMENT_PATTERN.sub(lambda m: m.group("code") or "", document)
 
     return document.strip()

@@ -4,7 +4,7 @@ import shutil
 from jinja2 import Environment, FileSystemLoader
 from moffee.compositor import Page, PageOption, composite, parse_frontmatter
 from moffee.markdown import md
-from moffee.utils.md_helper import extract_title
+from moffee.utils.md_helper import extract_title, rm_comments
 from moffee.utils.file_helper import (
     clear_output,
     copy_assets,
@@ -77,9 +77,9 @@ def render_jinja2(document: str, template_dir) -> str:
 
     # Fill template
     pages = composite(document)
-    title = extract_title(document) or "Untitled"
     slide_struct = retrieve_structure(pages)
-    _, options = parse_frontmatter(document)
+    content, options = parse_frontmatter(rm_comments(document))
+    title = extract_title(content) or "Untitled"
     width, height = options.computed_slide_size
 
     data = {
