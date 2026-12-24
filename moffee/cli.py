@@ -17,9 +17,12 @@ def run(md, output=None, live=False):
     if not output:
         output = tempfile.mkdtemp()
     template_dir = os.path.join(os.path.dirname(__file__), "templates")
-    options = read_options(md)
+    try:
+        options = read_options(md)
+    except MoffeeError as e:
+        raise click.ClickException(str(e))
     base_template_dir = os.path.join(template_dir, "base")
-    theme_template_dir = os.path.join(template_dir, options.theme)
+    theme_template_dir = os.path.join(template_dir, str(options.theme))
     
     if not os.path.exists(theme_template_dir):
         click.echo(f"Error: Theme '{options.theme}' not found in templates directory.", err=True)
@@ -39,11 +42,19 @@ def run(md, output=None, live=False):
         raise click.ClickException(str(e))
     print(f"Generated html written to {os.path.join(output, 'index.html')}")
     if live:
+
+        def rebuild():
+            # Keep showing the last good slides while a mistake is being fixed
+            try:
+                render_handler()
+            except MoffeeError as e:
+                click.echo(f"Error: {e}", err=True)
+
         server = Server()
-        server.watch(md, render_handler)
-        server.watch(base_template_dir, render_handler)
+        server.watch(md, rebuild)
+        server.watch(base_template_dir, rebuild)
         if theme_template_dir:
-            server.watch(theme_template_dir, render_handler)
+            server.watch(theme_template_dir, rebuild)
         server.serve(root=output)
 
 
