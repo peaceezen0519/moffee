@@ -1,10 +1,17 @@
 from typing import List
 import os
+import shutil
 from jinja2 import Environment, FileSystemLoader
 from moffee.compositor import Page, PageOption, composite, parse_frontmatter
 from moffee.markdown import md
 from moffee.utils.md_helper import extract_title
-from moffee.utils.file_helper import redirect_paths, copy_assets, merge_directories
+from moffee.utils.file_helper import (
+    clear_output,
+    copy_assets,
+    list_files,
+    redirect_paths,
+    write_manifest,
+)
 
 
 def read_options(document_path) -> PageOption:
@@ -56,7 +63,11 @@ def retrieve_structure(pages: List[Page]) -> dict:
 
 
 def render_jinja2(document: str, template_dir) -> str:
-    """Run jinja2 templating to create html"""
+    """
+    Run jinja2 templating to create html
+
+    :param template_dir: Template directory, or a list of them with the most specific first
+    """
     # Setup Jinja 2
     env = Environment(loader=FileSystemLoader(template_dir))
 
@@ -99,15 +110,29 @@ def build(
     with open(document_path, encoding="utf8") as f:
         document = f.read()
     asset_dir = os.path.join(output_dir, "assets")
+    # Later directories overwrite files of earlier ones
+    source_dirs = [template_dir] + ([theme_dir] if theme_dir else [])
 
-    merge_directories(template_dir, output_dir, theme_dir)
+    # Render before touching the output directory, so that a mistake in the
+    # document leaves the previous result in place
     options = read_options(document_path)
-    output_html = render_jinja2(document, output_dir)
+    output_html = render_jinja2(document, source_dirs[::-1])
+
+    template_files = sorted({name for d in source_dirs for name in list_files(d)})
+    clear_output(output_dir, template_files)
     output_html = redirect_paths(
         output_html, document_path=document_path, resource_dir=options.resource_dir
     )
+    assets_before = set(list_files(asset_dir)) if os.path.isdir(asset_dir) else set()
     output_html = copy_assets(output_html, asset_dir).replace(asset_dir, "assets")
+    new_assets = set(list_files(asset_dir)) - assets_before
+    write_manifest(
+        output_dir, template_files + [f"assets/{name}" for name in new_assets]
+    )
 
-    output_file = os.path.join(output_dir, f"index.html")
+    for source_dir in source_dirs:
+        shutil.copytree(source_dir, output_dir, dirs_exist_ok=True)
+
+    output_file = os.path.join(output_dir, "index.html")
     with open(output_file, "w", encoding="utf-8") as f:
         f.write(output_html)

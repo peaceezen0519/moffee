@@ -4,22 +4,67 @@ import shutil
 from urllib.parse import unquote, urlparse, quote
 from pathlib import Path
 import uuid
+from typing import List
 
 from bs4 import BeautifulSoup
 
+from moffee.errors import MoffeeError
 
-def merge_directories(base_dir: str, output_dir: str, merge_dir: str = None):
-    """Merge base_dir and merge_dir into output_dir, merge_dir overwrites base_dir if confliction happens"""
-    # Clear the output_dir before writing the merged files
-    if os.path.exists(output_dir):
-        shutil.rmtree(output_dir)
-    Path(output_dir).mkdir(parents=True, exist_ok=True)
 
-    shutil.copytree(base_dir, output_dir, dirs_exist_ok=True)
-    if merge_dir:
-        shutil.copytree(
-            merge_dir, output_dir, dirs_exist_ok=True, copy_function=shutil.copy2
+MANIFEST = ".moffee-files"
+
+
+def list_files(directory: str) -> List[str]:
+    """Paths of all files under directory, relative to it"""
+    return sorted(
+        path.relative_to(directory).as_posix()
+        for path in Path(directory).rglob("*")
+        if path.is_file()
+    )
+
+
+def read_manifest(output_dir: str) -> List[str]:
+    """Paths of the files that an earlier build wrote to output_dir"""
+    path = Path(output_dir, MANIFEST)
+    if not path.is_file():
+        return []
+    names = path.read_text(encoding="utf8").splitlines()
+    # Never follow an edited list out of the output directory
+    return [n for n in names if n and not os.path.isabs(n) and ".." not in Path(n).parts]
+
+
+def write_manifest(output_dir: str, files: List[str]):
+    """Remember which files in output_dir were written by moffee"""
+    text = "".join(f"{name}\n" for name in sorted(files))
+    Path(output_dir, MANIFEST).write_text(text, encoding="utf8")
+
+
+def clear_output(output_dir: str, new_files: List[str]):
+    """
+    Remove the files of an earlier build from output_dir and leave all others alone.
+
+    :param output_dir: Directory to prepare, created if missing
+    :param new_files: Relative paths of the files that are about to be written
+    :raises MoffeeError: One of new_files exists and does not come from moffee
+    """
+    root = Path(output_dir)
+    old_files = read_manifest(output_dir)
+    taken = [n for n in new_files if (root / n).exists() and n not in old_files]
+    if taken:
+        raise MoffeeError(
+            f"'{output_dir}' already has files that moffee did not make: "
+            f"{', '.join(taken[:3])}{', ...' if len(taken) > 3 else ''}. "
+            "Move them, or choose another output directory."
         )
+
+    root.mkdir(parents=True, exist_ok=True)
+    folders = set()
+    for name in old_files:
+        (root / name).unlink(missing_ok=True)
+        folders.update(root / parent for parent in Path(name).parents)
+    for folder in sorted(folders - {root}, key=lambda f: len(f.parts), reverse=True):
+        if folder.is_dir() and not any(folder.iterdir()):
+            folder.rmdir()
 
 
 def redirect_paths(document: str, document_path: str, resource_dir: str = ".") -> str:
