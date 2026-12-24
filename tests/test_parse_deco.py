@@ -108,3 +108,24 @@ def test_computed_slide_size():
 
 if __name__ == "__main__":
     pytest.main()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "rgb(1, 2, 3)",
+        "linear-gradient(to right, rgba(1, 2, 3, 0.5), blue)",
+        'url("a,b(.png")',
+        "Arial, sans-serif",
+        "'Open Sans', Arial",
+    ],
+)
+def test_commas_in_values(value):
+    option = parse_deco(f"@(layout=centered, some-style={value}, color=red)")
+    assert option.layout == "centered"
+    assert option.styles == {"some-style": value, "color": "red"}
+
+
+def test_quoted_value_with_commas_and_equals_sign():
+    option = parse_deco("""@(a="x, y=1", b='it\\'s')""")
+    assert option.styles == {"a": "x, y=1", "b": "it's"}
