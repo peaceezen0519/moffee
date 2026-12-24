@@ -14,7 +14,8 @@ from moffee.utils.md_helper import (
 
 # Pre-compiled regex patterns for better performance
 ASPECT_RATIO_PATTERN = re.compile(r"([0-9]+):([0-9]+)")
-KEY_VALUE_PATTERN = re.compile(r'([\w-]+)\s*=\s*((?:"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|[^,]+))')
+KEY_VALUE_PATTERN = re.compile(r"\s*([\w-]+)\s*=\s*(.*)", re.DOTALL)
+QUOTED_PATTERN = re.compile(r""""(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'""")
 
 DEFAULT_ASPECT_RATIO = "16:9"
 DEFAULT_SLIDE_WIDTH = 720
@@ -201,6 +202,26 @@ def parse_frontmatter(document: str) -> Tuple[str, PageOption]:
     return content, option
 
 
+def split_by_comma(s: str) -> List[str]:
+    """Split s at commas, except those between quotes or parentheses"""
+    parts = []
+    start = i = depth = 0
+    while i < len(s):
+        quoted = QUOTED_PATTERN.match(s, i)
+        if quoted:
+            i = quoted.end()
+            continue
+        if s[i] == "(":
+            depth += 1
+        elif s[i] == ")":
+            depth = max(0, depth - 1)
+        elif s[i] == "," and depth == 0:
+            parts.append(s[start:i])
+            start = i + 1
+        i += 1
+    return parts + [s[start:]]
+
+
 def parse_deco(line: str, base_option: Optional[PageOption] = None) -> PageOption:
     """
     Parses a deco (custom decorator) line and returns a dictionary of key-value pairs.
@@ -212,13 +233,19 @@ def parse_deco(line: str, base_option: Optional[PageOption] = None) -> PageOptio
     """
 
     def parse_key_value_string(s: str) -> dict:
-        matches = KEY_VALUE_PATTERN.findall(s)
+        pairs = []
+        for part in split_by_comma(s):
+            match = KEY_VALUE_PATTERN.fullmatch(part)
+            if match:
+                pairs.append(list(match.groups()))
+            elif pairs:
+                # Not a new key, so the comma belongs to the value before it
+                pairs[-1][1] += "," + part
 
         result = {}
-        for key, value in matches:
-            if (value.startswith('"') and value.endswith('"')) or (
-                value.startswith("'") and value.endswith("'")
-            ):
+        for key, value in pairs:
+            value = value.strip()
+            if QUOTED_PATTERN.fullmatch(value):
                 value = value[1:-1].replace('\\"', '"').replace("\\'", "'")
             result[key] = value.strip()
 
