@@ -23,7 +23,7 @@ jobs:
         python-version: ${{ matrix.python-version }}
 
     - name: Set up project
-      run: uv sync --dev
+      run: uv sync --extra dev
 
     - name: Lint with flake8
       run: |
