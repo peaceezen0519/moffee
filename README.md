@@ -112,12 +112,14 @@ Or you can use other built-in [themes](https://moffee.readthedocs.io/en/latest/t
 
 ## Installation
 
-moffee is written in Python and is recommended to install with `pipx`. See [our documentation](https://moffee.readthedocs.io/en/latest/installation/) for step-by-step instructions.
+moffee is written in Python (3.10 or later) and is recommended to install with `pipx`. To install the version in this repository, with the fixes listed in its [releases](https://github.com/peaceezen0519/moffee/releases):
 
 ```bash
-pipx install moffee
-# or `pip install moffee`
+pipx install git+https://github.com/peaceezen0519/moffee@v0.3.0
+moffee --version
 ```
+
+To install the original version instead, run `pipx install moffee` or `pip install moffee`. The [original documentation](https://moffee.readthedocs.io/en/latest/installation/) has step-by-step instructions.
 
 Preview slides in a live web server or export to HTML:
 
@@ -126,6 +128,32 @@ moffee live example.md # launch a server
 # or
 moffee make example.md -o output_html/ # export to HTML
 ```
+
+For example, save this as `example.md`:
+
+```markdown
+---
+aspect_ratio: 4:3
+---
+# Coffee
+## Two ways to make it
+@(background-color=rgb(250, 245, 235))
+
+Filter
+<->
+Espresso
+```
+
+`make` prints where the slides are:
+
+```console
+$ moffee make example.md -o output_html/
+Generated html written to output_html/index.html
+```
+
+Open `output_html/index.html` in a browser. It shows one cream-coloured slide with both headings and the two words side by side. Use **Save as PDF** at the bottom of the page to export it.
+
+Running `make` again replaces the files that moffee wrote and leaves any others in the output directory alone. It stops if a file it needs to write, such as `index.html`, exists and was not made by moffee. A list of its own files is kept in `.moffee-files`.
 
 
 ## Usage
