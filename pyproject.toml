@@ -1,6 +1,6 @@
 [project]
 name = "moffee"
-version = "0.2.7"
+version = "0.3.0"
 description = "A slide maker that transform markdown into slides."
 authors = [
     {name = "Wenbo Pan", email = "pixelwenbo@gmail.com"}
