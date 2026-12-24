@@ -3,6 +3,7 @@ import os
 import shutil
 from jinja2 import Environment, FileSystemLoader
 from moffee.compositor import Page, PageOption, composite, parse_frontmatter
+from moffee.errors import MoffeeError
 from moffee.markdown import md
 from moffee.utils.md_helper import extract_title, rm_comments
 from moffee.utils.file_helper import (
@@ -62,6 +63,21 @@ def retrieve_structure(pages: List[Page]) -> dict:
     return {"page_meta": page_meta, "headings": headings}
 
 
+def check_layouts(pages: List[Page], env: Environment):
+    """Raise a MoffeeError if a page uses a layout that has no template"""
+    known = sorted(
+        name[len("layouts/") : -len(".html")]
+        for name in env.list_templates()
+        if name.startswith("layouts/") and name.endswith(".html")
+    )
+    for i, page in enumerate(pages, 1):
+        if page.option.layout not in known:
+            raise MoffeeError(
+                f"Layout '{page.option.layout}' on slide {i} not found. "
+                f"Available layouts: {', '.join(known)}"
+            )
+
+
 def render_jinja2(document: str, template_dir) -> str:
     """
     Run jinja2 templating to create html
@@ -81,6 +97,7 @@ def render_jinja2(document: str, template_dir) -> str:
     content, options = parse_frontmatter(rm_comments(document))
     title = extract_title(content) or "Untitled"
     width, height = options.computed_slide_size
+    check_layouts(pages, env)
 
     data = {
         "title": title,

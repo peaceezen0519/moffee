@@ -3,6 +3,7 @@ from typing import List, Optional, Tuple, Dict, Any
 from copy import deepcopy
 import yaml
 import re
+from moffee.errors import MoffeeError
 from moffee.utils.md_helper import (
     get_header_level,
     is_divider,
@@ -17,9 +18,31 @@ ASPECT_RATIO_PATTERN = re.compile(r"([0-9]+):([0-9]+)")
 KEY_VALUE_PATTERN = re.compile(r"\s*([\w-]+)\s*=\s*(.*)", re.DOTALL)
 QUOTED_PATTERN = re.compile(r""""(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'""")
 
+FRONT_MATTER_PATTERN = re.compile(
+    r"---[ \t]*\n(.*?)^---[ \t]*(?:\n|\Z)(.*)", re.DOTALL | re.MULTILINE
+)
+
 DEFAULT_ASPECT_RATIO = "16:9"
 DEFAULT_SLIDE_WIDTH = 720
 DEFAULT_SLIDE_HEIGHT = 405
+
+
+class SettingsLoader(yaml.SafeLoader):
+    """
+    Loads front matter like yaml.safe_load, except that 4:3 is text.
+    YAML 1.1 reads it as a number in base 60, which gives 243.
+    """
+
+
+SettingsLoader.yaml_implicit_resolvers = {
+    char: [
+        (tag, re.compile(rf"(?!.*:)(?:{regexp.pattern})", regexp.flags))
+        if tag in ("tag:yaml.org,2002:int", "tag:yaml.org,2002:float")
+        else (tag, regexp)
+        for tag, regexp in resolvers
+    ]
+    for char, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
 
 
 @dataclass
@@ -41,18 +64,18 @@ class PageOption:
         changed_w = self.slide_width != DEFAULT_SLIDE_WIDTH
         changed_h = self.slide_height != DEFAULT_SLIDE_HEIGHT
 
-        assert isinstance(
-            self.aspect_ratio, str
-        ), f"Aspect ratio must be a string, got {self.aspect_ratio}"
-        matches = ASPECT_RATIO_PATTERN.match(self.aspect_ratio)
-        if matches is None:
-            raise ValueError(f"Incorrect aspect ratio format: {self.aspect_ratio}")
+        matches = ASPECT_RATIO_PATTERN.fullmatch(str(self.aspect_ratio).strip())
+        if matches is None or 0 in map(int, matches.groups()):
+            raise MoffeeError(
+                f"Incorrect aspect ratio format: {self.aspect_ratio}. "
+                'Use two whole numbers, such as "16:9" or "4:3".'
+            )
         ar = int(matches.group(2)) / int(matches.group(1))
         width = self.slide_width
         height = self.slide_height
 
         if changed_ar and changed_h and changed_w:
-            raise ValueError(
+            raise MoffeeError(
                 f"Aspect ratio, width and height cannot be changed at the same time!"
             )
         if changed_ar and changed_h:
@@ -173,23 +196,34 @@ def parse_frontmatter(document: str) -> Tuple[str, PageOption]:
 
     :param document: Input markdown document as a string.
     :return: A tuple containing the document with front matter removed and the PageOption.
+    :raises MoffeeError: The front matter is not valid YAML
     """
     document = document.strip()
     front_matter = ""
     content = document
 
-    # Check if the document starts with '---'
-    if document.startswith("---"):
-        parts = document.split("---", 2)
-        if len(parts) >= 3:
-            front_matter = parts[1].strip()
-            content = parts[2].strip()
+    # Check if the document starts with a '---' line, and has another one
+    match = FRONT_MATTER_PATTERN.match(document)
+    if match:
+        front_matter = match.group(1)
+        content = match.group(2).strip()
 
     # Parse YAML front matter
     try:
-        yaml_data = yaml.safe_load(front_matter) if front_matter else {}
-    except yaml.YAMLError:
+        yaml_data = yaml.load(front_matter, Loader=SettingsLoader) or {}
+    except yaml.YAMLError as e:
+        mark = getattr(e, "problem_mark", None)
+        # The front matter starts on line 2, and marks count lines from 0
+        where = f" on line {mark.line + 2}" if mark else ""
+        problem = getattr(e, "problem", None) or e
+        raise MoffeeError(
+            f"The settings at the top of the document are not valid YAML{where}: "
+            f"{problem}"
+        )
+    if not isinstance(yaml_data, dict):
+        # Plain text between two dividers is a slide, not a list of settings
         yaml_data = {}
+        content = document
 
     # Create PageOption from YAML data
     option = PageOption()
